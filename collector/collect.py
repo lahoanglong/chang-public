@@ -1,0 +1,235 @@
+"""Hourly snapshot of VinFast charging-station status.
+
+Stores one compact file per VinFast generation:
+  data/history/YYYY-MM-DD/HH-<gen>.json.gz  -> {"gen", "lm", "n", "s"}
+where "s" is a string with one status letter per station, aligned to data/index.json
+(an append-only list of station ids, so old snapshots stay valid when stations are added).
+Station details (name, address, coordinates, planned opening date) live in data/stations.json
+and are rewritten only when something changes.
+"""
+import datetime
+import email.utils
+import glob
+import gzip
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+
+BASE = "https://static-cms-prod.vinfastauto.com/locators/"
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+CODE = {"ACTIVE": "A", "BUSY": "B", "INACTIVE": "I", "UNAVAILABLE": "U", "OUTOFSERVICE": "O"}
+UTC = datetime.timezone.utc
+VN = datetime.timezone(datetime.timedelta(hours=7))
+
+LOOKBACK = 3
+MIN_CARS = 1000
+MIN_KEPT = 0.9
+MAX_UNKNOWN = 0.02
+MAX_SKIPPED = 0.01
+
+
+class Abort(Exception):
+    pass
+
+
+def fetch(url):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip"})
+    with urllib.request.urlopen(req, timeout=180) as r:
+        raw = r.read()
+        lm = r.headers.get("Last-Modified")
+    if raw[:2] == b"\x1f\x8b":
+        raw = gzip.decompress(raw)
+    return raw, lm
+
+
+def load_json(path, default):
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    return default
+
+
+def save_json(path, obj):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    os.replace(tmp, path)
+
+
+def text(v):
+    return v.strip() if isinstance(v, str) else ""
+
+
+def station_record(r):
+    lat, lng = float(r["lat"]), float(r["lng"])
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        raise ValueError("coordinates out of range")
+    return [
+        text(r.get("name")),
+        text(r.get("address")),
+        round(lat, 6),
+        round(lng, 6),
+        r.get("charging_avaiable_date"),
+        r.get("access_type"),
+    ]
+
+
+def parse_time(lm):
+    if not lm:
+        raise Abort("no Last-Modified header")
+    try:
+        t = email.utils.parsedate_to_datetime(lm)
+    except (TypeError, ValueError) as e:
+        raise Abort(f"bad Last-Modified {lm!r}") from e
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=UTC)
+    return t.astimezone(VN)
+
+
+def car_stations(rows):
+    """Valid car-charging rows as {id: (record, status letter)}; also (skipped, considered) row counts."""
+    cars = {}
+    skipped = considered = 0
+    for r in rows:
+        if not isinstance(r, dict):
+            skipped += 1
+            considered += 1
+            continue
+        if r.get("category_slug") != "car_charging_station":
+            continue
+        considered += 1
+        sid = r.get("entity_id")
+        if not isinstance(sid, str) or not sid:
+            skipped += 1
+            continue
+        try:
+            rec = station_record(r)
+        except (KeyError, TypeError, ValueError):
+            skipped += 1
+            continue
+        st = r.get("charging_status")
+        cars[sid] = (rec, CODE.get(st, "?") if isinstance(st, str) else "?")
+    return cars, skipped, considered
+
+
+def reference_count(root, gen):
+    """Stations present in the newest stored snapshot older than gen, or None if there is none."""
+    best = None
+    for p in glob.glob(os.path.join(root, "data", "history", "*", "*.json.gz")):
+        m = re.match(r"\d+-(\d+)\.json\.gz$", os.path.basename(p))
+        if m and int(m.group(1)) < gen and (best is None or int(m.group(1)) > best[0]):
+            best = (int(m.group(1)), p)
+    if best is None:
+        return None
+    with gzip.open(best[1], "rt", encoding="utf-8") as f:
+        s = json.load(f)["s"]
+    return len(s) - s.count("-")
+
+
+def has_snapshot(root, gen):
+    return bool(glob.glob(os.path.join(root, "data", "history", "*", f"??-{gen}.json.gz")))
+
+
+def snapshot(root, gen, rows, lm):
+    t = parse_time(lm)
+    day_dir = os.path.join(root, "data", "history", t.strftime("%Y-%m-%d"))
+    out = os.path.join(day_dir, f"{t.strftime('%H')}-{gen}.json.gz")
+    if os.path.exists(out):
+        return False
+
+    cars, skipped, considered = car_stations(rows)
+    n = len(cars)
+    if skipped > MAX_SKIPPED * considered:
+        raise Abort(f"{skipped} of {considered} rows malformed")
+    if n < MIN_CARS:
+        raise Abort(f"only {n} car stations (min {MIN_CARS})")
+    ref = reference_count(root, gen)
+    if ref is not None and n < MIN_KEPT * ref:
+        raise Abort(f"{n} car stations vs {ref} in the previous snapshot")
+    unknown = sum(1 for _, c in cars.values() if c == "?")
+    if unknown > MAX_UNKNOWN * n:
+        raise Abort(f"{unknown} of {n} stations have an unknown status")
+
+    index_path = os.path.join(root, "data", "index.json")
+    stations_path = os.path.join(root, "data", "stations.json")
+    index = load_json(index_path, [])
+    stations = load_json(stations_path, {})
+    known = set(index)
+    changed = False
+    for sid, (rec, _) in cars.items():
+        if sid not in known:
+            index.append(sid)
+            known.add(sid)
+            changed = True
+        if stations.get(sid) != rec:
+            stations[sid] = rec
+            changed = True
+    s = "".join(cars[sid][1] if sid in cars else "-" for sid in index)
+    payload = json.dumps({"gen": gen, "lm": lm, "n": len(index), "s": s}, separators=(",", ":")).encode()
+
+    if changed:
+        os.makedirs(os.path.dirname(index_path), exist_ok=True)
+        save_json(index_path, index)
+        save_json(stations_path, stations)
+    os.makedirs(day_dir, exist_ok=True)
+    tmp = out + ".tmp"
+    try:
+        # filename=out keeps the gzip header name the same as when the final path was opened directly
+        with open(tmp, "wb") as fo, gzip.GzipFile(out, "wb", fileobj=fo, mtime=0) as f:
+            f.write(payload)
+        os.replace(tmp, out)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+    return True
+
+
+def main(root, backfill=None):
+    if os.path.exists(os.path.join(root, "data", "history")) and not os.path.exists(os.path.join(root, "data", "index.json")):
+        sys.exit("data/history exists but data/index.json is missing; refusing to rebuild the index")
+    try:
+        latest = int(json.loads(fetch(BASE + "locators-meta.json")[0])["generation"])
+    except Exception as e:
+        sys.exit(f"meta: {e!r}")
+    gens = range(latest - (LOOKBACK if backfill is None else backfill), latest + 1)
+    wrote = 0
+    for gen in gens:
+        if has_snapshot(root, gen):
+            print(gen, "already saved")
+            continue
+        try:
+            raw, lm = fetch(f"{BASE}locators-{gen}.json.gz")
+            rows = json.loads(raw)["data"]
+            del raw
+            if not isinstance(rows, list):
+                raise ValueError("'data' is not a list")
+            saved = snapshot(root, gen, rows, lm)
+            del rows
+        except Exception as e:
+            if backfill is None:
+                if gen == latest:
+                    sys.exit(f"{gen}: {type(e).__name__}: {e}")
+                if not (isinstance(e, urllib.error.HTTPError) and e.code == 404):
+                    print(gen, "skip", type(e).__name__, e)
+                continue  # old generations disappear after ~8 days
+            print(gen, "skip", e)
+            continue
+        if saved:
+            wrote += 1
+            print(gen, lm, "saved")
+        else:
+            print(gen, "already saved")
+    return wrote
+
+
+if __name__ == "__main__":
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    args = sys.argv[1:]
+    if args and args[0] == "--backfill":
+        main(root, int(args[1]))
+    else:
+        main(root)
