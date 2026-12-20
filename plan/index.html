@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b0f14" />
+  <link rel="icon" href="data:," />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>Chặng · Lập kế hoạch</title>
+  <link rel="stylesheet" href="../shared/vendor/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="../shared/vendor/maplibre/maplibre-gl.css" />
+  <link rel="stylesheet" href="../shared/base.css" />
+  <link rel="stylesheet" href="plan.css" />
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="../">Chặng</a>
+    <span class="muted top-sub">Lập kế hoạch</span>
+    <div class="tb">
+      <button id="b-open" class="btn" title="Mở file lịch dạng JSON (hoặc kéo thả file vào trang)">Mở file lịch</button>
+      <button id="b-save" class="btn" title="Tải lịch về máy dạng JSON (Ctrl+S)">Tải file lịch</button>
+      <input id="file" type="file" accept=".json,application/json" hidden />
+    </div>
+    <div class="tb">
+      <button id="b-undo" class="btn ghost icon" title="Hoàn tác (Ctrl+Z)" aria-label="Hoàn tác">↶</button>
+      <button id="b-redo" class="btn ghost icon" title="Làm lại (Ctrl+Y)" aria-label="Làm lại">↷</button>
+    </div>
+    <div class="tb" id="sync-bar"></div>
+    <span class="spacer"></span>
+    <button id="st-pill" class="pill" type="button" title="Dữ liệu trạm sạc VinFast"></button>
+    <span id="save-pill" class="pill" title="Lịch được tự lưu trong trình duyệt này"></span>
+  </header>
+  <main class="cols">
+    <aside id="left" class="col" aria-label="Các ngày"></aside>
+    <section id="mid" class="col" aria-label="Điểm dừng"></section>
+    <section id="right" aria-label="Bản đồ"><div id="map"></div></section>
+  </main>
+  <div id="drop" class="drop" hidden><div>Thả file lịch (JSON) vào đây</div></div>
+  <script src="../shared/vendor/leaflet/leaflet.js"></script>
+  <script src="../shared/vendor/maplibre/maplibre-gl.js"></script>
+  <script src="../shared/vendor/maplibre/leaflet-maplibre-gl.js"></script>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

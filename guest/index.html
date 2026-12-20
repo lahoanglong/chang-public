@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>Gửi bài lên xe · Chặng</title>
+<style>
+  :root { --bg: #f4f6f9; --card: #fff; --text: #0f172a; --muted: #5b6b80; --line: #dbe2ea; --accent: #0f9f8f; --accent-ink: #fff; --warn-bg: #fff4dd; --warn: #8a5a00; --ok-bg: #e3f7ee; --ok: #0d6b45; --bad-bg: #fde8e8; --bad: #9b1c1c; --chip: #eef2f6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #000; --card: #000; --text: #f1f5f9; --muted: #94a3b8; --line: #262b33; --accent: #2dd4bf; --accent-ink: #000; --warn-bg: transparent; --warn: #fcd34d; --ok-bg: transparent; --ok: #86efac; --bad-bg: transparent; --bad: #fca5a5; --chip: #111418; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 Roboto, "Segoe UI", system-ui, -apple-system, sans-serif; -webkit-text-size-adjust: 100%; }
+  main { max-width: 520px; margin: 0 auto; padding: 16px 14px calc(24px + env(safe-area-inset-bottom)); }
+  h1 { margin: 4px 0 2px; font-size: 22px; }
+  .brand { color: var(--accent); font-weight: 800; }
+  .sub { margin: 0 0 14px; color: var(--muted); font-size: 15px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+  .card h2 { margin: 0 0 8px; font-size: 13px; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
+  label, .field { display: block; margin-bottom: 12px; }
+  .field label { margin-bottom: 0; }
+  label span { display: block; margin-bottom: 6px; font-size: 14px; color: var(--muted); }
+  .row { display: flex; gap: 8px; }
+  input { width: 100%; min-width: 0; min-height: 50px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--text); font: inherit; }
+  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button { min-height: 50px; padding: 10px 16px; border: 0; border-radius: 12px; background: var(--chip); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  .primary { width: 100%; min-height: 56px; background: var(--accent); color: var(--accent-ink); font-size: 18px; }
+  .hint { margin: -4px 0 12px; font-size: 14px; color: var(--muted); }
+  .msg { margin-top: 12px; padding: 12px; border-radius: 12px; border: 1px solid currentColor; font-weight: 600; }
+  .msg.ok { background: var(--ok-bg); color: var(--ok); }
+  .msg.bad { background: var(--bad-bg); color: var(--bad); }
+  .msg.warn { background: var(--warn-bg); color: var(--warn); font-weight: 500; }
+  .msg .copy { margin: 10px 0; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: 14px/1.4 ui-monospace, Consolas, monospace; word-break: break-all; user-select: all; }
+  .msg button { width: 100%; background: var(--accent); color: var(--accent-ink); }
+  .now-t { font-size: 18px; font-weight: 800; line-height: 1.25; }
+  .now-a { color: var(--muted); }
+  .locked { padding: 10px 12px; border-radius: 12px; border: 1px solid currentColor; background: var(--warn-bg); color: var(--warn); font-weight: 700; margin-bottom: 10px; }
+  ol { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  li:last-child { border-bottom: 0; }
+  .st { flex: none; min-width: 74px; padding: 3px 8px; border-radius: 8px; background: var(--chip); color: var(--muted); font-size: 13px; font-weight: 700; text-align: center; }
+  .st.playing { background: var(--accent); color: var(--accent-ink); }
+  .st.queued { color: var(--text); }
+  li.old { opacity: .6; }
+  li.mine .t::after { content: ' · của bạn'; color: var(--accent); font-weight: 600; }
+  .t { font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+  .by { color: var(--muted); font-size: 14px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 14px; }
+  .foot { color: var(--muted); font-size: 14px; text-align: center; margin-top: 16px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1><span class="brand">Chặng</span> · Gửi bài lên xe</h1>
+  <p class="sub">Gửi một bài YouTube, xe sẽ phát sau bài đang nghe.</p>
+
+  <div id="notopic" class="card" hidden>
+    <div class="msg bad" style="margin:0">Thiếu mã xe. Hãy quét lại mã QR trên màn hình trong xe.</div>
+  </div>
+
+  <form id="form" class="card" autocomplete="off" hidden>
+    <div class="field">
+      <label for="url"><span>Link YouTube</span></label>
+      <div class="row">
+        <input id="url" type="url" inputmode="url" placeholder="https://youtu.be/…" required>
+        <button id="paste" type="button" hidden>Dán</button>
+      </div>
+    </div>
+    <p class="hint">Trong app YouTube: Chia sẻ → Sao chép đường liên kết</p>
+    <label>
+      <span>Tên bạn</span>
+      <input id="name" type="text" maxlength="24" placeholder="Ví dụ: Lan">
+    </label>
+    <button id="send" class="primary" type="submit">Gửi lên xe</button>
+    <div id="result" hidden></div>
+  </form>
+
+  <section id="status" class="card" hidden>
+    <h2>Trên xe</h2>
+    <div id="locked" class="locked" hidden>Hàng chờ đang khoá: tài xế tạm không nhận bài.</div>
+    <div id="now"></div>
+    <ol id="queue"></ol>
+    <div id="updated" class="muted small" style="margin-top:8px"></div>
+  </section>
+
+  <p class="foot">Tài xế có quyền bỏ qua hoặc xoá bài. Mỗi người tối đa 3 bài đang chờ.</p>
+</main>
+<script>
+(function () {
+  'use strict';
+  var DEFAULT_SERVER = 'https://ntfy.sh';
+  // Relay (relay/worker.js) for sending, since ntfy.sh refuses messages posted from web pages. Empty: post
+  // straight to the server. Same value as app-web/js/media.js, app-web/js/sync.js and site/shared/sync-core.js.
+  var RELAY = '';
+  var POLL_MS = 15000;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function readHash() {
+    var p = new URLSearchParams(location.hash.replace(/^#/, ''));
+    var t = p.get('t') || '';
+    var s = (p.get('s') || DEFAULT_SERVER).replace(/\/+$/, '');
+    if (!/^https:\/\/[^\s\/]+$/i.test(s)) s = DEFAULT_SERVER;
+    return { topic: /^chm-[A-Za-z0-9]{22}$/.test(t) ? t : '', server: s };
+  }
+
+  var cfg = readHash();
+  var store = {
+    get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } }
+  };
+
+  // Random id made once per browser. The car limits songs per guest by this id, not by the typed name,
+  // which anyone can change on every message.
+  function deviceId() {
+    var id = store.get('chang.guest.id') || '';
+    if (/^[A-Za-z0-9]{8,32}$/.test(id)) return id;
+    var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    var bytes = new Uint8Array(16);
+    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+    else for (var k = 0; k < bytes.length; k++) bytes[k] = Math.floor(Math.random() * 256);
+    id = '';
+    for (var j = 0; j < bytes.length; j++) id += chars[bytes[j] % 62];
+    store.set('chang.guest.id', id);
+    return id;
+  }
+  var DEVICE = deviceId();
+  // Testing only: localStorage 'chang.relay' overrides RELAY in this browser (e.g. a local `wrangler dev`).
+  var sendBase = cfg.server === DEFAULT_SERVER ? (store.get('chang.relay') || RELAY || cfg.server).replace(/\/+$/, '') : cfg.server;
+  var BLOCK_KEY = 'chang.guest.blocked.' + sendBase;
+  var viaRelay = sendBase !== cfg.server;
+  // Consecutive temporary failures: the send button stays off for longer each time so a busy relay is not hammered.
+  var busyCount = 0;
+
+  function parseYouTube(input) {
+    var s = String(input || '').trim();
+    var m = s.match(/(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be)\/[^\s<>"'()]*/i);
+    if (!m) return null;
+    s = m[0];
+    if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+    var u;
+    try { u = new URL(s); } catch (e) { return null; }
+    var host = u.hostname.toLowerCase().replace(/^www\./, '');
+    var id = null;
+    if (host === 'youtu.be') id = u.pathname.split('/')[1] || null;
+    else if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com') {
+      if (u.pathname === '/watch' || u.pathname === '/watch/') id = u.searchParams.get('v');
+      else if (host !== 'music.youtube.com') { var sm = u.pathname.match(/^\/shorts\/([^\/]+)\/?$/); id = sm ? sm[1] : null; }
+    }
+    if (!id || !/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
+    return { id: id, url: 'https://youtu.be/' + id };
+  }
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function show(kind, text, extra) {
+    var r = $('result');
+    r.hidden = false;
+    r.className = 'msg ' + kind;
+    r.textContent = text;
+    if (extra) r.appendChild(extra);
+  }
+
+  if (!cfg.topic) {
+    $('notopic').hidden = false;
+    return;
+  }
+  $('form').hidden = false;
+
+  var nameIn = $('name');
+  var urlIn = $('url');
+  nameIn.value = store.get('chang.guest.name') || '';
+  nameIn.addEventListener('change', function () { store.set('chang.guest.name', nameIn.value.trim()); });
+
+  if (navigator.clipboard && navigator.clipboard.readText) {
+    $('paste').hidden = false;
+    $('paste').addEventListener('click', function () {
+      navigator.clipboard.readText().then(function (t) {
+        var yt = parseYouTube(t);
+        urlIn.value = yt ? yt.url : String(t || '').trim();
+        if (!yt) show('bad', 'Nội dung vừa dán không phải link YouTube.');
+        else $('result').hidden = true;
+      }).catch(function () {
+        urlIn.focus();
+        show('warn', 'Trình duyệt chưa cho dán tự động. Chạm giữ vào ô link rồi chọn Dán.');
+      });
+    });
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return false; });
+    return Promise.resolve(false);
+  }
+
+  // ntfy.sh refuses messages sent from other websites, so the guest sends through ntfy's own web page instead.
+  function fallback(text, already) {
+    var box = el('div');
+    box.appendChild(el('div', null, already
+      ? 'Đã chép nội dung dưới đây và mở trang ntfy. Dán vào ô “Type a message here” ở cuối trang rồi bấm nút gửi.'
+      : 'Trang này không gửi thẳng được. Bấm nút dưới để chép nội dung và mở trang ntfy, rồi dán vào ô “Type a message here” ở cuối trang và bấm nút gửi.'));
+    box.appendChild(el('div', 'copy', text));
+    var b = el('button', null, 'Chép và mở ntfy');
+    b.type = 'button';
+    b.addEventListener('click', function () {
+      copyText(text);
+      window.open(cfg.server + '/' + cfg.topic, '_blank', 'noopener');
+    });
+    box.appendChild(b);
+    show('warn', '', box);
+  }
+
+  $('form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var yt = parseYouTube(urlIn.value);
+    if (!yt) { show('bad', 'Link chưa đúng. Cần link một video YouTube, ví dụ https://youtu.be/…'); return; }
+    var name = nameIn.value.trim().slice(0, 24);
+    store.set('chang.guest.name', name);
+    var plain = yt.url + (name ? ' (từ ' + name + ')' : '');
+    if (store.get(BLOCK_KEY)) {
+      copyText(plain);
+      window.open(cfg.server + '/' + cfg.topic, '_blank', 'noopener');
+      fallback(plain, true);
+      return;
+    }
+    var btn = $('send');
+    btn.disabled = true;
+    btn.textContent = 'Đang gửi…';
+    var coolSec = 0;
+    var busy = function () {
+      busyCount += 1;
+      coolSec = Math.min(60, 5 * Math.pow(2, busyCount - 1));
+      show('warn', 'Đang bận, thử lại sau ít phút');
+    };
+    fetch(sendBase + '/' + cfg.topic, { method: 'POST', body: JSON.stringify({ v: 1, url: yt.url, by: name, note: '', d: DEVICE }) })
+      .then(function (r) {
+        // Only a 403 means this page is refused for good; 429 and 5xx pass.
+        if (r.status === 403) { store.set(BLOCK_KEY, '1'); fallback(plain, false); return; }
+        if (!r.ok) { busy(); return; }
+        busyCount = 0;
+        urlIn.value = '';
+        show('ok', 'Đã gửi. Bài sẽ vào hàng chờ, phát sau bài đang nghe.');
+        setTimeout(poll, 4000);
+        setTimeout(poll, 12000);
+      })
+      .catch(function () {
+        if (navigator.onLine === false) { show('bad', 'Điện thoại đang mất mạng. Thử lại khi có mạng.'); return; }
+        // Straight to ntfy.sh a refusal looks like a network error (no CORS header on its 403); through the relay it is only a failed request.
+        if (viaRelay) { busy(); return; }
+        store.set(BLOCK_KEY, '1');
+        fallback(plain, false);
+      })
+      .then(function () {
+        btn.textContent = 'Gửi lên xe';
+        if (!coolSec) { btn.disabled = false; return; }
+        setTimeout(function () { btn.disabled = false; }, coolSec * 1000);
+      });
+  });
+
+  var LABEL = { playing: 'Đang phát', queued: 'Chờ', done: 'Đã phát', skipped: 'Bỏ qua' };
+
+  function fmtTime(sec) {
+    var d = new Date(sec * 1000);
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+
+  function render(st, time) {
+    $('status').hidden = false;
+    $('locked').hidden = !st.locked;
+    var now = $('now');
+    now.textContent = '';
+    if (st.now && st.now.title) {
+      now.appendChild(el('div', 'muted small', 'Đang nghe'));
+      now.appendChild(el('div', 'now-t', st.now.title));
+      if (st.now.artist) now.appendChild(el('div', 'now-a', st.now.artist));
+    } else {
+      now.appendChild(el('div', 'muted', 'Xe chưa phát nhạc.'));
+    }
+    var q = $('queue');
+    q.textContent = '';
+    var me = (nameIn.value.trim() || '').toLowerCase();
+    var items = Array.isArray(st.queue) ? st.queue : [];
+    var order = items.filter(function (i) { return i.status === 'playing'; })
+      .concat(items.filter(function (i) { return i.status === 'queued'; }))
+      .concat(items.filter(function (i) { return i.status === 'done' || i.status === 'skipped'; }).reverse());
+    var n = 0;
+    order.forEach(function (i) {
+      var li = el('li', (i.status === 'done' || i.status === 'skipped') ? 'old' : '');
+      if (me && String(i.by || '').toLowerCase() === me) li.classList.add('mine');
+      var pos = i.status === 'queued' ? ++n : 0;
+      li.appendChild(el('span', 'st ' + i.status, pos ? LABEL.queued + ' ' + pos : (LABEL[i.status] || '')));
+      var box = el('div');
+      box.appendChild(el('div', 't', i.title || 'Video YouTube'));
+      box.appendChild(el('div', 'by', i.by || 'Khách'));
+      li.appendChild(box);
+      q.appendChild(li);
+    });
+    if (!order.length) q.appendChild(el('li', 'muted', 'Hàng chờ trống. Gửi bài đầu tiên nhé!'));
+    $('updated').textContent = time ? 'Cập nhật lúc ' + fmtTime(time) : '';
+  }
+
+  var timer = null;
+  function poll() {
+    clearTimeout(timer);
+    fetch(cfg.server + '/' + cfg.topic + '-s/json?poll=1&since=latest', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.text() : ''; })
+      .then(function (text) {
+        var lines = String(text || '').split('\n').filter(Boolean);
+        for (var k = lines.length - 1; k >= 0; k--) {
+          var m;
+          try { m = JSON.parse(lines[k]); } catch (e) { continue; }
+          if (!m || m.event !== 'message') continue;
+          var st;
+          try { st = JSON.parse(m.message); } catch (e) { continue; }
+          if (st && st.v === 1) { render(st, m.time); break; }
+        }
+      })
+      .catch(function () { /* offline: try again next round */ })
+      .then(function () {
+        if (!document.hidden) timer = setTimeout(poll, POLL_MS);
+      });
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); else clearTimeout(timer); });
+  window.addEventListener('hashchange', function () { location.reload(); });
+  poll();
+})();
+</script>
+</body>
+</html>

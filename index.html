@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b0f14" />
+  <link rel="icon" href="data:," />
+  <title>Chặng</title>
+  <link rel="stylesheet" href="shared/base.css" />
+  <style>
+    body { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 32px 20px; font-size: 16px; }
+    h1 { margin: 0 0 6px; font-size: 40px; color: var(--accent); letter-spacing: .5px; }
+    .lead { margin: 0 0 32px; color: var(--muted); text-align: center; }
+    .links { display: grid; gap: 14px; width: min(460px, 100%); }
+    .big { display: block; padding: 22px 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); color: var(--text); text-decoration: none; }
+    .big:hover, .big:focus-visible { border-color: var(--accent); }
+    .big b { display: block; font-size: 20px; margin-bottom: 4px; }
+    .big span { color: var(--muted); font-size: 14px; }
+    footer { margin-top: 36px; color: var(--muted); font-size: 13px; text-align: center; max-width: 460px; }
+  </style>
+</head>
+<body>
+  <h1>Chặng</h1>
+  <p class="lead">Người bạn đồng hành cho chuyến đi bằng xe điện</p>
+  <nav class="links">
+    <a class="big" href="plan/"><b>Lập kế hoạch chuyến đi</b><span>Sửa lịch trên máy tính, rà pin và trạm sạc, gửi lên điện thoại trong xe</span></a>
+    <a class="big" id="guest" href="guest/"><b>Gửi bài hát lên xe</b><span>Cho người đi cùng chọn nhạc</span></a>
+  </nav>
+  <footer>Trang này không lưu lịch trình của ai. Lịch chỉ nằm trong trình duyệt của bạn và được mã hoá khi gửi lên điện thoại.</footer>
+  <script>
+    // QR links land here with #t=…: carry the hash on to the guest page.
+    if (location.hash) document.getElementById('guest').href = 'guest/' + location.hash;
+  </script>
+</body>
+</html>
