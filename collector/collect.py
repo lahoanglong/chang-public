@@ -16,6 +16,7 @@ import os
 import re
 import sys
 import urllib.error
+import time
 import urllib.request
 
 BASE = "https://static-cms-prod.vinfastauto.com/locators/"
@@ -43,6 +44,25 @@ def fetch(url):
     if raw[:2] == b"\x1f\x8b":
         raw = gzip.decompress(raw)
     return raw, lm
+
+
+def exists(url):
+    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": UA})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status == 200
+    except urllib.error.HTTPError:
+        return False
+
+
+def latest_generation():
+    # Some CDN edges (seen from GitHub runners) serve a meta file hours old; newer gens are sequential, so probe forward.
+    gen = int(json.loads(fetch(f"{BASE}locators-meta.json?t={int(time.time())}")[0])["generation"])
+    for _ in range(48):
+        if not exists(f"{BASE}locators-{gen + 1}.json.gz"):
+            break
+        gen += 1
+    return gen
 
 
 def load_json(path, default):
@@ -192,7 +212,7 @@ def main(root, backfill=None):
     if os.path.exists(os.path.join(root, "data", "history")) and not os.path.exists(os.path.join(root, "data", "index.json")):
         sys.exit("data/history exists but data/index.json is missing; refusing to rebuild the index")
     try:
-        latest = int(json.loads(fetch(BASE + "locators-meta.json")[0])["generation"])
+        latest = latest_generation()
     except Exception as e:
         sys.exit(f"meta: {e!r}")
     gens = range(latest - (LOOKBACK if backfill is None else backfill), latest + 1)
