@@ -6,6 +6,7 @@ where "s" is a string with one status letter per station, aligned to data/index.
 (an append-only list of station ids, so old snapshots stay valid when stations are added).
 Station details (name, address, coordinates, planned opening date) live in data/stations.json
 and are rewritten only when something changes.
+The newest snapshot is also kept uncompressed at data/latest.json, a fixed path for the app.
 """
 import datetime
 import email.utils
@@ -205,7 +206,19 @@ def snapshot(root, gen, rows, lm):
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise
+    write_latest(root, gen, payload)
     return True
+
+
+def write_latest(root, gen, payload):
+    # A fixed path the phone polls (about 5 KB gzipped) instead of VinFast's 6 MB file; index.json only grows, so "s" stays aligned.
+    path = os.path.join(root, "data", "latest.json")
+    if load_json(path, {}).get("gen", -1) >= gen:
+        return
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(payload)
+    os.replace(tmp, path)
 
 
 def main(root, backfill=None):
