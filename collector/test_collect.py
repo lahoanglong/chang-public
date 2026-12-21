@@ -118,6 +118,34 @@ class Gaps(Base):
         self.assertEqual(lost, [17])
         self.assertIn("car stations", self.data("gaps.json")["17"]["reason"])
 
+    def test_jump_of_two_still_reports_the_lost_generation_once(self):
+        feed = {15: (rows(), lm(1)), 16: TimeoutError("slow"), 17: (rows(), lm(3)), 18: (rows(), lm(4))}
+        _, lost = self.run_main(18, feed)
+        self.assertEqual(lost, [])
+        self.assertFalse(self.data("gaps.json")["16"]["final"])
+        feed.update({19: (rows(), lm(5)), 20: (rows(), lm(6)), 21: (rows(), lm(7))})
+        _, lost = self.run_main(21, feed)
+        self.assertEqual(lost, [16])
+        self.assertTrue(self.data("gaps.json")["16"]["final"])
+        feed[22] = (rows(), lm(8))
+        _, lost = self.run_main(22, feed)
+        self.assertEqual(lost, [])
+
+    def test_jump_past_a_404_is_final_but_not_fatal(self):
+        err = urllib.error.HTTPError("u", 404, "nf", {}, io.BytesIO())
+        feed = {15: (rows(), lm(1)), 16: err, 17: (rows(), lm(3)), 18: (rows(), lm(4)),
+                19: (rows(), lm(5)), 20: (rows(), lm(6)), 21: (rows(), lm(7))}
+        self.run_main(18, feed)
+        _, lost = self.run_main(21, feed)
+        self.assertEqual(lost, [])
+        self.assertTrue(self.data("gaps.json")["16"]["final"])
+
+    def test_edge_generation_is_reported_once_over_two_runs(self):
+        feed = {17: TimeoutError("slow"), 18: (rows(), lm(2)), 19: (rows(), lm(3)), 20: (rows(), lm(4))}
+        _, first = self.run_main(20, feed)
+        _, second = self.run_main(20, feed)
+        self.assertEqual((first, second), ([17], []))
+
 
 class Lookback(Base):
     def test_a_day_without_runs_is_filled_in(self):

@@ -270,14 +270,15 @@ def main(root, backfill=None):
                 reason = f"{type(e).__name__}: {e}"
                 if not is_404:
                     print(gen, "skip", reason)
-                # this run is the generation's last lookback attempt
-                final = gen == latest - LOOKBACK
+                # at or past the window edge this run is the generation's last attempt; a jump of 2+ in `latest`
+                # can leave the edge behind, so the sweep after the loop catches ledger entries that left the window
+                final = gen <= latest - LOOKBACK
                 prev = gaps.get(str(gen))
                 # a second run with the same latest generation (hourly dispatch plus GitHub's schedule) has nothing new
                 # to record or report
                 if prev is None or prev.get("reason") != reason or prev.get("final") != final:
                     gaps[str(gen)] = {"reason": reason, "final": final, "at": datetime.datetime.now(UTC).strftime("%Y-%m-%dT%H:%MZ")}
-                    if final and not is_404:
+                    if final and not is_404 and not (prev and prev.get("final")):
                         lost.append(gen)
                 continue  # old generations disappear after ~8 days
             print(gen, "skip", e)
@@ -288,6 +289,13 @@ def main(root, backfill=None):
             print(gen, lm, "saved")
         else:
             print(gen, "already saved")
+    if backfill is None:
+        for key, entry in gaps.items():
+            if int(key) < latest - LOOKBACK and not entry.get("final"):
+                entry["final"] = True
+                if "HTTP Error 404" not in entry.get("reason", ""):
+                    lost.append(int(key))
+        lost.sort()
     if json.dumps(gaps, sort_keys=True) != gaps_before:
         os.makedirs(os.path.dirname(gaps_path), exist_ok=True)
         save_json(gaps_path, gaps)

@@ -61,7 +61,7 @@ jobs:
               git rebase --abort || true
               git reset -q --hard "origin/$branch"
               # its exit status is already in steps.collect.outcome; only the data matters here
-              bash collector/hourly.sh || true
+              timeout 150 bash collector/hourly.sh || true
               git add data
               if git diff --cached --quiet; then echo "no new snapshot"; exit 0; fi
               git commit -q -m "$msg"
