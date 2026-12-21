@@ -32,7 +32,9 @@ CODE = {"ACTIVE": "A", "BUSY": "B", "INACTIVE": "I", "UNAVAILABLE": "U", "OUTOFS
 UTC = datetime.timezone.utc
 VN = datetime.timezone(datetime.timedelta(hours=7))
 
-LOOKBACK = 3
+# About one generation an hour; a day of lookback lets GitHub's irregular schedule alone (gaps of 4-6 h seen)
+# fill every missed hour. Generations already saved cost one local glob each, nothing is downloaded again.
+LOOKBACK = 24
 MIN_CARS = 1000
 MIN_KEPT = 0.9
 MAX_UNKNOWN = 0.02

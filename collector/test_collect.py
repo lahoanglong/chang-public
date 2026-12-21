@@ -71,6 +71,13 @@ class StationsGen(Base):
 
 
 class Gaps(Base):
+    def setUp(self):
+        super().setUp()
+        # the feeds below are laid out for a 3-generation lookback
+        p = mock.patch.object(collect, "LOOKBACK", 3)
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_failure_recorded_and_cleared_on_later_success(self):
         feed = {17: (rows(), lm(1)), 18: ValueError("bad json"), 19: (rows(), lm(3)), 20: (rows(), lm(4))}
         _, lost = self.run_main(20, feed)
@@ -100,6 +107,34 @@ class Gaps(Base):
         _, lost = self.run_main(20, feed)
         self.assertEqual(lost, [17])
         self.assertIn("car stations", self.data("gaps.json")["17"]["reason"])
+
+
+class Lookback(Base):
+    def test_a_day_without_runs_is_filled_in(self):
+        # GitHub's own schedule alone left 4 to 6 hours between runs (20-21/12/2026); the next run must fetch them all
+        collect.snapshot(self.root, 76, rows(), lm(4))
+        feed = {g: (rows(), lm(g % 24)) for g in range(76, 101)}
+        wrote, lost = self.run_main(100, feed)
+        self.assertEqual((wrote, lost), (24, []))
+        self.assertTrue(all(collect.has_snapshot(self.root, g) for g in range(77, 101)))
+
+    def test_second_run_with_nothing_new_writes_nothing(self):
+        # the lookback size does not matter here; a small one keeps the test fast
+        p = mock.patch.object(collect, "LOOKBACK", 3)
+        p.start()
+        self.addCleanup(p.stop)
+        feed = {g: (rows(), lm(g % 24)) for g in range(97, 101)}
+        self.run_main(100, feed)
+        before = {n: os.path.getmtime(os.path.join(self.root, "data", n)) for n in os.listdir(os.path.join(self.root, "data"))}
+        fetched = []
+
+        def no_fetch(url):
+            fetched.append(url)
+            raise AssertionError("nothing should be downloaded")
+        with mock.patch.object(collect, "fetch", no_fetch), mock.patch.object(collect, "latest_generation", lambda: 100):
+            self.assertEqual(collect.main(self.root), (0, []))
+        after = {n: os.path.getmtime(os.path.join(self.root, "data", n)) for n in os.listdir(os.path.join(self.root, "data"))}
+        self.assertEqual((before, fetched), (after, []))
 
 
 class AcceptDrop(Base):
