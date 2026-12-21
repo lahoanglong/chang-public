@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Hourly snapshot; per-station stats once a day (03:20 Vietnam time) or when missing.
+# Hourly snapshot; per-station stats once a day (first run from 03:00 Vietnam time), when missing or when forced.
+# A second run in the same hour saves nothing new and does not rebuild the stats (see collector/stats_due.py).
 set -euo pipefail
 python collector/collect.py
-if [ "$(date -u +%H)" = "20" ] || [ ! -f data/stats.json ] || [ "${FORCE_STATS:-}" = "1" ]; then
+if python collector/stats_due.py data/stats.json; then
   CHANG_DATA=data CHANG_OUT=data python collector/build_stats.py 30 --stats-only
 fi

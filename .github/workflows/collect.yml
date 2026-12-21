@@ -1,8 +1,17 @@
 name: collect-station-status
 on:
   schedule:
-    - cron: "20 * * * *"
-  workflow_dispatch: {}
+    # Backup only. The Cloudflare Worker chang-collector-cron dispatches this workflow every hour at :20, about ten
+    # minutes after VinFast publishes a new generation (:06 to :11 UTC). GitHub's own schedule fires irregularly
+    # (5 runs in 22 h on 20-21/12/2026); at :50 it is half an hour clear of the dispatched run and still catches a
+    # generation VinFast published late in the hour.
+    - cron: "50 * * * *"
+  workflow_dispatch:
+    inputs:
+      force_stats:
+        description: "Rebuild data/stats.json in this run (otherwise once a day)"
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -12,16 +21,20 @@ jobs:
   collect:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # format() reads the input the same whether it arrives as a boolean or as the string "true"/"false"
+      FORCE_STATS: ${{ format('{0}', inputs.force_stats) == 'true' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
+          # The branch tip, not the commit that triggered the run: a run that waited behind another in the
+          # concurrency group must see the snapshots that run pushed, so it does not fetch them again.
+          ref: ${{ github.ref_name }}
           fetch-depth: 1
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: bash collector/hourly.sh
-        env:
-          FORCE_STATS: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
       - name: commit
         run: |
           git config user.name "station-collector"
