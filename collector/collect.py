@@ -273,10 +273,12 @@ def main(root, backfill=None):
                 # this run is the generation's last lookback attempt
                 final = gen == latest - LOOKBACK
                 prev = gaps.get(str(gen))
-                if prev is None or final or prev.get("reason") != reason:
+                # a second run with the same latest generation (hourly dispatch plus GitHub's schedule) has nothing new
+                # to record or report
+                if prev is None or prev.get("reason") != reason or prev.get("final") != final:
                     gaps[str(gen)] = {"reason": reason, "final": final, "at": datetime.datetime.now(UTC).strftime("%Y-%m-%dT%H:%MZ")}
-                if final and not is_404:
-                    lost.append(gen)
+                    if final and not is_404:
+                        lost.append(gen)
                 continue  # old generations disappear after ~8 days
             print(gen, "skip", e)
             continue

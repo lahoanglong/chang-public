@@ -95,6 +95,16 @@ class Gaps(Base):
         self.assertEqual(lost, [17])
         self.assertTrue(self.data("gaps.json")["17"]["final"])
 
+    def test_second_run_same_latest_does_not_report_again(self):
+        feed = {17: TimeoutError("slow"), 18: (rows(), lm(2)), 19: (rows(), lm(3)), 20: (rows(), lm(4))}
+        self.run_main(20, feed)
+        with open(os.path.join(self.root, "data", "gaps.json"), "rb") as f:
+            before = f.read()
+        _, lost = self.run_main(20, feed)
+        self.assertEqual(lost, [])
+        with open(os.path.join(self.root, "data", "gaps.json"), "rb") as f:
+            self.assertEqual(f.read(), before)
+
     def test_final_404_is_recorded_but_not_fatal(self):
         err = urllib.error.HTTPError("u", 404, "nf", {}, io.BytesIO())
         feed = {17: err, 18: (rows(), lm(2)), 19: (rows(), lm(3)), 20: (rows(), lm(4))}

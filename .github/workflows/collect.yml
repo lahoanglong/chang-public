@@ -42,6 +42,8 @@ jobs:
       - id: collect
         # a lost generation exits non-zero; keep going so the data still gets committed, then fail at the end
         continue-on-error: true
+        # leaves the commit step time to save whatever was fetched before a hung download
+        timeout-minutes: 7
         run: bash collector/hourly.sh
       - name: commit
         run: |

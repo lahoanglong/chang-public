@@ -1,6 +1,7 @@
 import datetime
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -62,6 +63,29 @@ class Due(unittest.TestCase):
         # 22/12 00:20 UTC is 07:20 in Vietnam: stats built for 22/12 Vietnam time are current
         self.built("2026-12-22T03:00:00+07:00")
         self.assertFalse(due(self.path, datetime.datetime(2026, 12, 22, 0, 20, tzinfo=UTC)))
+
+
+class Cli(unittest.TestCase):
+    def run_cli(self, path, force=""):
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stats_due.py")
+        env = {**os.environ, "FORCE_STATS": force}
+        return subprocess.run([sys.executable, script, path], env=env).returncode
+
+    def test_exit_codes(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "stats.json")
+            self.assertEqual(self.run_cli(path), 0)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"to": "2999-01-01T03:00:00+07:00"}, f)
+            self.assertEqual(self.run_cli(path), 3)
+            self.assertEqual(self.run_cli(path, force="1"), 0)
+
+    def test_crash_is_not_mistaken_for_not_due(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "stats.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"to": ["not", "a", "date"]}, f)
+            self.assertNotIn(self.run_cli(path), (0, 3))
 
 
 if __name__ == "__main__":

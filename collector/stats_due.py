@@ -1,4 +1,4 @@
-"""Exit 0 when data/stats.json should be rebuilt, 1 when not.
+"""Exit 0 when data/stats.json should be rebuilt, 3 when not (a crash exits 1, so it cannot pass for "not due").
 
 Due when the file is missing or unreadable, when FORCE_STATS=1, or once a day: from 03:00 Vietnam time, if the
 newest snapshot it was built from ("to") is from an earlier Vietnam day. A second run in the same hour (the hourly
@@ -12,6 +12,7 @@ import sys
 
 VN = datetime.timezone(datetime.timedelta(hours=7))
 DAILY_HOUR = 3
+NOT_DUE = 3
 
 
 def due(path, now, force=False):
@@ -29,4 +30,4 @@ def due(path, now, force=False):
 if __name__ == "__main__":
     path = sys.argv[1] if len(sys.argv) > 1 else os.path.join("data", "stats.json")
     now = datetime.datetime.now(datetime.timezone.utc)
-    sys.exit(0 if due(path, now, os.environ.get("FORCE_STATS") == "1") else 1)
+    sys.exit(0 if due(path, now, os.environ.get("FORCE_STATS") == "1") else NOT_DUE)
