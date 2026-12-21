@@ -12,6 +12,10 @@ on:
         description: "Rebuild data/stats.json in this run (otherwise once a day)"
         type: boolean
         default: false
+      accept_drop:
+        description: "Accept a >10% drop in station count for this run (after VinFast removed stations for good)"
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -24,6 +28,7 @@ jobs:
     env:
       # format() reads the input the same whether it arrives as a boolean or as the string "true"/"false"
       FORCE_STATS: ${{ format('{0}', inputs.force_stats) == 'true' && '1' || '' }}
+      ACCEPT_DROP: ${{ format('{0}', inputs.accept_drop) == 'true' && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,7 +39,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: bash collector/hourly.sh
+      - id: collect
+        # a lost generation exits non-zero; keep going so the data still gets committed, then fail at the end
+        continue-on-error: true
+        run: bash collector/hourly.sh
       - name: commit
         run: |
           git config user.name "station-collector"
@@ -50,7 +58,8 @@ jobs:
             else
               git rebase --abort || true
               git reset -q --hard "origin/$branch"
-              bash collector/hourly.sh
+              # its exit status is already in steps.collect.outcome; only the data matters here
+              bash collector/hourly.sh || true
               git add data
               if git diff --cached --quiet; then echo "no new snapshot"; exit 0; fi
               git commit -q -m "$msg"
@@ -58,3 +67,6 @@ jobs:
             sleep 5
           done
           exit 1
+      - name: fail when the collector step failed (for example a generation lost for good)
+        if: steps.collect.outcome == 'failure'
+        run: exit 1

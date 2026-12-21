@@ -7,6 +7,12 @@ where "s" is a string with one status letter per station, aligned to data/index.
 Station details (name, address, coordinates, planned opening date) live in data/stations.json
 and are rewritten only when something changes.
 The newest snapshot is also kept uncompressed at data/latest.json, a fixed path for the app.
+data/stations.gen.json holds the generation that last wrote data/stations.json, so a gap fill of an older
+generation never overwrites newer details (stations.json itself must stay a plain id -> record map).
+data/gaps.json lists generations that failed and why; a non-404 failure on the last lookback attempt makes the run exit 1.
+
+Env ACCEPT_DROP=1: skip the "station count fell more than 10%" check for one run. Use it after VinFast
+permanently removes stations (otherwise every run aborts); the workflow_dispatch input accept_drop sets it.
 """
 import datetime
 import email.utils
@@ -168,7 +174,7 @@ def snapshot(root, gen, rows, lm):
     if n < MIN_CARS:
         raise Abort(f"only {n} car stations (min {MIN_CARS})")
     ref = reference_count(root, gen)
-    if ref is not None and n < MIN_KEPT * ref:
+    if ref is not None and n < MIN_KEPT * ref and os.environ.get("ACCEPT_DROP") != "1":
         raise Abort(f"{n} car stations vs {ref} in the previous snapshot")
     unknown = sum(1 for _, c in cars.values() if c == "?")
     if unknown > MAX_UNKNOWN * n:
@@ -176,8 +182,11 @@ def snapshot(root, gen, rows, lm):
 
     index_path = os.path.join(root, "data", "index.json")
     stations_path = os.path.join(root, "data", "stations.json")
+    gen_path = os.path.join(root, "data", "stations.gen.json")
     index = load_json(index_path, [])
     stations = load_json(stations_path, {})
+    saved_gen = load_json(gen_path, {}).get("gen", -1)
+    newer = gen > saved_gen
     known = set(index)
     changed = False
     for sid, (rec, _) in cars.items():
@@ -185,9 +194,11 @@ def snapshot(root, gen, rows, lm):
             index.append(sid)
             known.add(sid)
             changed = True
-        if stations.get(sid) != rec:
+        if sid not in stations or (newer and stations[sid] != rec):
             stations[sid] = rec
             changed = True
+    if newer:
+        changed = True
     s = "".join(cars[sid][1] if sid in cars else "-" for sid in index)
     payload = json.dumps({"gen": gen, "lm": lm, "n": len(index), "s": s}, separators=(",", ":")).encode()
 
@@ -195,6 +206,8 @@ def snapshot(root, gen, rows, lm):
         os.makedirs(os.path.dirname(index_path), exist_ok=True)
         save_json(index_path, index)
         save_json(stations_path, stations)
+        if newer:
+            save_json(gen_path, {"gen": gen})
     os.makedirs(day_dir, exist_ok=True)
     tmp = out + ".tmp"
     try:
@@ -230,8 +243,13 @@ def main(root, backfill=None):
         sys.exit(f"meta: {e!r}")
     gens = range(latest - (LOOKBACK if backfill is None else backfill), latest + 1)
     wrote = 0
+    gaps_path = os.path.join(root, "data", "gaps.json")
+    gaps = load_json(gaps_path, {})
+    gaps_before = json.dumps(gaps, sort_keys=True)
+    lost = []
     for gen in gens:
         if has_snapshot(root, gen):
+            gaps.pop(str(gen), None)
             print(gen, "already saved")
             continue
         try:
@@ -246,17 +264,32 @@ def main(root, backfill=None):
             if backfill is None:
                 if gen == latest:
                     sys.exit(f"{gen}: {type(e).__name__}: {e}")
-                if not (isinstance(e, urllib.error.HTTPError) and e.code == 404):
-                    print(gen, "skip", type(e).__name__, e)
+                is_404 = isinstance(e, urllib.error.HTTPError) and e.code == 404
+                reason = f"{type(e).__name__}: {e}"
+                if not is_404:
+                    print(gen, "skip", reason)
+                # this run is the generation's last lookback attempt
+                final = gen == latest - LOOKBACK
+                prev = gaps.get(str(gen))
+                if prev is None or final or prev.get("reason") != reason:
+                    gaps[str(gen)] = {"reason": reason, "final": final, "at": datetime.datetime.now(UTC).strftime("%Y-%m-%dT%H:%MZ")}
+                if final and not is_404:
+                    lost.append(gen)
                 continue  # old generations disappear after ~8 days
             print(gen, "skip", e)
             continue
+        gaps.pop(str(gen), None)
         if saved:
             wrote += 1
             print(gen, lm, "saved")
         else:
             print(gen, "already saved")
-    return wrote
+    if json.dumps(gaps, sort_keys=True) != gaps_before:
+        os.makedirs(os.path.dirname(gaps_path), exist_ok=True)
+        save_json(gaps_path, gaps)
+    if lost:
+        print("permanent gaps:", lost)
+    return wrote, lost
 
 
 if __name__ == "__main__":
@@ -265,4 +298,6 @@ if __name__ == "__main__":
     if args and args[0] == "--backfill":
         main(root, int(args[1]))
     else:
-        main(root)
+        _, lost = main(root)
+        if lost:
+            sys.exit(f"generations lost for good: {lost}")
